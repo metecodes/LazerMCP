@@ -188,4 +188,25 @@ def attach_durable_artifacts(result: dict[str, Any], extra: dict[str, Any] | Non
     ]
     if saved and file_id:
         result["artifact_id"] = saved[0]["id"]
+    # /files/ needs the caller's session cookie. MCP clients and shared links do not
+    # have it, so attach short-lived Storage signed URLs for the same bytes.
+    by_source = {str(a.get("source_file_id") or ""): a for a in saved if a.get("source_file_id")}
+    store = StorageService()
+
+    def _attach_signed(source_id: str, *url_keys: str) -> None:
+        meta = by_source.get(str(source_id or ""))
+        if not meta:
+            return
+        signed = store.signed_url(str(meta.get("storage_path") or ""))
+        if not signed:
+            return
+        for key in url_keys:
+            result[key] = signed
+
+    if file_id:
+        _attach_signed(file_id, "svg_url")
+    if result.get("preview_id"):
+        _attach_signed(str(result.get("preview_id")), "preview_url")
+    if result.get("dxf_id"):
+        _attach_signed(str(result.get("dxf_id")), "dxf_url")
     return result
