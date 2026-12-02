@@ -2993,16 +2993,18 @@ function syncMakerFields() {
   const xmas = $("maker-fields-xmas");
   const boxish = $("maker-fields-boxish");
   const giftWrap = $("maker-gift-name-wrap");
+  const advent = $("maker-fields-advent");
   if (name) name.classList.toggle("hide", kind !== "name_ornament");
   if (bird) bird.classList.toggle("hide", kind !== "birdhouse");
   if (xmas) xmas.classList.toggle("hide", kind !== "christmas");
   if (boxish) boxish.classList.toggle("hide", kind !== "flexible_box" && kind !== "named_gift");
   if (giftWrap) giftWrap.classList.toggle("hide", kind !== "named_gift");
+  if (advent) advent.classList.toggle("hide", kind !== "s_advent_calendar");
   const hole = $("maker-hole");
   if (hole) {
     hole.closest("label").classList.toggle(
       "hide",
-      kind === "birdhouse" || kind === "flexible_box" || kind === "named_gift"
+      kind === "birdhouse" || kind === "flexible_box" || kind === "named_gift" || kind === "s_advent_calendar"
     );
   }
   const note = $("maker-note");
@@ -3011,6 +3013,7 @@ function syncMakerFields() {
     else if (kind === "christmas") note.textContent = "Yıldız / daire ası süsü — parametrik, AI yok.";
     else if (kind === "flexible_box") note.textContent = "Menteşeli kapaklı esnek ölçü kutusu — AI yok. Fiziksel fit NOT_VERIFIED.";
     else if (kind === "named_gift") note.textContent = "İsimli hediye kutusu — kapakta ENGRAVE yazı. AI yok.";
+    else if (kind === "s_advent_calendar") note.textContent = "Organik S advent — living-hinge kapaklar. Saha testi; fiziksel büküm NOT_VERIFIED.";
     else note.textContent = "İsim süsü + ası deliği + kazıma yazı. Fiziksel kuruluk NOT_VERIFIED.";
   }
 }
@@ -3038,6 +3041,11 @@ function makerBody() {
     if (kind === "named_gift") {
       body.text = ($("maker-gift-text") && $("maker-gift-text").value) || "İyi ki varsın";
     }
+  } else if (kind === "s_advent_calendar") {
+    body.width = Number(($("maker-aw") && $("maker-aw").value) || 180);
+    body.height = Number(($("maker-ah") && $("maker-ah").value) || 260);
+    body.stroke_mm = Number(($("maker-astroke") && $("maker-astroke").value) || 30);
+    body.days = Number(($("maker-adays") && $("maker-adays").value) || 24);
   } else {
     body.shape = ($("maker-shape") && $("maker-shape").value) || "star";
     body.text = ($("maker-xtext") && $("maker-xtext").value) || "";

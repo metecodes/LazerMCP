@@ -113,6 +113,31 @@ GRAMMAR = {
             "flat [x,y,x,y,...], or a string 'x,y x,y ...'. Origin can be center or any corner; packed by bbox."
         ),
     },
+    "living_hinge": {
+        "type": "living_hinge",
+        "w": 80,
+        "h": 40,
+        "hinge_side": "bottom",
+        "bend_angle_deg": 90,
+        "bend_radius_mm": "optional; defaults to ~3×thickness",
+        "note": (
+            "Expands to a panel with staggered living-hinge CUT markings. "
+            "parameters.living_hinge sets Flex_distance/connection/width/stretch. "
+            "Physical bend NOT_VERIFIED."
+        ),
+    },
+    "organic_s": {
+        "type": "organic_s",
+        "w": 180,
+        "h": 260,
+        "stroke_mm": 28,
+        "note": "Expands to type=contour S-letter silhouette for organic nesting / advent boards.",
+    },
+    "s_advent_calendar": {
+        "type": "s_advent_calendar",
+        "days": 24,
+        "note": "Organic S advent board with living-hinge door cuts + optional flex stand strip.",
+    },
     "polygon": {
         "type": "polygon",
         "points": [[0, 0], [80, 0], [40, 50]],
@@ -1251,6 +1276,10 @@ def render_toolbox(primitives: list[Any], parameters: dict[str, Any] | None = No
     aliases={str(p.get('label')):str(p.get('part_id')) for p in primitives if isinstance(p,dict) and p.get('part_id') and p.get('connectors')}
     if isinstance(params.get('assembly_order'),list):params['assembly_order']=[aliases.get(x,x) for x in params['assembly_order']]
     primitives=prepare_explicit_mates(primitives)
+    from living_hinge import expand_primitives, merge_flex_into_parameters
+
+    primitives = expand_primitives(primitives, params)
+    params = merge_flex_into_parameters(primitives, params)
     from explicit_panel_assembly import compile_connections
     primitives, explicit_panel_assembly = compile_connections(
         primitives, params, float(params.get("thickness") or PAYAS_DEFAULTS["thickness"]),
@@ -1305,6 +1334,13 @@ def render_toolbox(primitives: list[Any], parameters: dict[str, Any] | None = No
     ):
         if key in params and params[key] not in (None, ""):
             cli.append(f"--{key}={params[key]}")
+    from living_hinge import flex_cli_args, recommend_flex_settings
+
+    flex = params.get("living_hinge") if isinstance(params.get("living_hinge"), dict) else None
+    if not flex and any("X" in str(p.get("edges") or "") for p in parts if isinstance(p, dict)):
+        flex = recommend_flex_settings(thickness_mm=thickness)
+        params["living_hinge"] = flex
+    cli.extend(flex_cli_args(flex))
     box.parseArgs(cli)
     box.parts_spec = parts
     box.open()

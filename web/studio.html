@@ -451,6 +451,7 @@
               <option value="christmas">Christmas süs</option>
               <option value="flexible_box">Esnek kutu</option>
               <option value="named_gift">İsimli hediye</option>
+              <option value="s_advent_calendar">S advent takvimi</option>
             </select>
           </label>
           <div id="maker-fields-name">
@@ -485,6 +486,17 @@
             </div>
             <label>Yükseklik H<input id="maker-fh" type="number" value="50" min="20" step="1"></label>
             <label id="maker-gift-name-wrap" class="hide">Hediye yazısı<input id="maker-gift-text" type="text" value="İyi ki varsın" maxlength="32"></label>
+          </div>
+          <div id="maker-fields-advent" class="hide">
+            <div class="row2">
+              <label>S genişlik<input id="maker-aw" type="number" value="180" min="80" step="1"></label>
+              <label>S yükseklik<input id="maker-ah" type="number" value="260" min="100" step="1"></label>
+            </div>
+            <div class="row2">
+              <label>Şerit (mm)<input id="maker-astroke" type="number" value="30" min="16" max="60" step="1"></label>
+              <label>Gün sayısı<input id="maker-adays" type="number" value="24" min="1" max="31" step="1"></label>
+            </div>
+            <p class="hint">Organik S + living-hinge kapaklar. Fiziksel büküm NOT_VERIFIED.</p>
           </div>
           <div class="row2">
             <label>Kalınlık (mm)<input id="maker-t" type="number" value="3" min="1" step="0.1"></label>
@@ -696,7 +708,7 @@
     }
   }
   </script>
-  <script type="module" src="/studio-3d.js?v=44"></script>
+  <script type="module" src="/studio-3d.js?v=45"></script>
   <script src="/nav-auth.js?v=6"></script>
 </body>
 </html>

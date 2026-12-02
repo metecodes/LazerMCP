@@ -45,6 +45,9 @@ PRIMITIVE_TYPES = (
     "contour",
     "polygon",
     "coupon",
+    "living_hinge",
+    "organic_s",
+    "s_advent_calendar",
     "jigsaw_grid",
     "jigsaw_card",
     "token_grid",
@@ -261,9 +264,12 @@ def _compile_token_grid(first: dict[str, Any], params: dict[str, Any]) -> dict[s
 def _compile_primitives(primitives: list[Any], parameters: dict[str, Any] | None) -> dict[str, Any]:
     if not primitives:
         raise ValueError("primitives is empty")
-    params = parameters or {}
+    params = dict(parameters or {})
+    from living_hinge import expand_primitives, merge_flex_into_parameters
     from toolbox import is_assembly, compile_toolbox
 
+    primitives = expand_primitives(list(primitives), params)
+    params = merge_flex_into_parameters(primitives, params)
     if is_assembly(primitives):
         return compile_toolbox(primitives, params)
     first = primitives[0] if isinstance(primitives[0], dict) else {}

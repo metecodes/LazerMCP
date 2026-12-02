@@ -1492,7 +1492,10 @@ async def api_auth_session(request: Request) -> Response:
     try:
         stored = upsert_user(identity)
     except Exception:
-        stored = dict(identity)
+        from supabase_auth import provisional_user
+
+        # Fail closed: never treat a missing persisted row as approved.
+        stored = provisional_user(identity)
     principal = principal_from_identity(identity, stored)
     try:
         from supabase_auth import SessionSecretError, new_session as _new_sid
@@ -1575,7 +1578,10 @@ async def api_auth_password(request: Request) -> Response:
     try:
         stored = upsert_user(identity)
     except Exception:
-        stored = dict(identity)
+        from supabase_auth import provisional_user
+
+        # Fail closed: never treat a missing persisted row as approved.
+        stored = provisional_user(identity)
     principal = principal_from_identity(identity, stored)
     try:
         sid = new_session(stored)

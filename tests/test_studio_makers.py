@@ -10,7 +10,7 @@ from studio_makers import MAKERS, build_maker, list_makers
 class StudioMakersTest(unittest.TestCase):
     def test_catalog_is_not_ai(self):
         rows = list_makers()
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
         for row in rows:
             self.assertFalse(row.get("ai"))
             self.assertIn(row["id"], MAKERS)

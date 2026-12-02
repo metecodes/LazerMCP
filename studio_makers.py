@@ -42,6 +42,13 @@ MAKERS = {
         "ai": False,
         "note": "Çıkarılabilir kapaklı hediye kutusu + kapak kazıma yazı; AI yok.",
     },
+    "s_advent_calendar": {
+        "id": "s_advent_calendar",
+        "label_tr": "S advent takvimi",
+        "label_en": "S advent calendar",
+        "ai": False,
+        "note": "Organik S siluet + living-hinge kapaklı günler — saha test tarifi; fiziksel NOT_VERIFIED.",
+    },
 }
 
 
@@ -393,11 +400,15 @@ def build_maker(kind: str, payload: dict[str, Any] | None = None) -> dict[str, A
         "gift": "named_gift",
         "named_gift_box": "named_gift",
         "isimli_hediye": "named_gift",
+        "s_advent": "s_advent_calendar",
+        "advent_s": "s_advent_calendar",
+        "advent": "s_advent_calendar",
+        "s_takvim": "s_advent_calendar",
     }
     key = aliases.get(key, key)
     if key not in MAKERS:
         raise ValueError(
-            f"unknown maker {kind!r}; use name_ornament|birdhouse|christmas|flexible_box|named_gift"
+            f"unknown maker {kind!r}; use name_ornament|birdhouse|christmas|flexible_box|named_gift|s_advent_calendar"
         )
     body = payload or {}
     if key == "name_ornament":
@@ -408,4 +419,8 @@ def build_maker(kind: str, payload: dict[str, Any] | None = None) -> dict[str, A
         return build_flexible_box(body)
     if key == "named_gift":
         return build_named_gift(body)
+    if key == "s_advent_calendar":
+        from living_hinge import build_s_advent_calendar
+
+        return build_s_advent_calendar(body)
     return build_christmas(body)

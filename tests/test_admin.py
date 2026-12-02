@@ -13,11 +13,20 @@ class AdminGrantTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.old = {
             key: os.environ.get(key)
-            for key in ("MCP_DATA_DIR", "LASERMCP_ORG_DOMAINS", "LASERMCP_ADMIN_EMAILS")
+            for key in (
+                "MCP_DATA_DIR",
+                "LASERMCP_ORG_DOMAINS",
+                "LASERMCP_ADMIN_EMAILS",
+                "SUPABASE_URL",
+                "SUPABASE_SERVICE_ROLE_KEY",
+            )
         }
         os.environ["MCP_DATA_DIR"] = self.tmp
         os.environ.pop("LASERMCP_ORG_DOMAINS", None)
         os.environ.pop("LASERMCP_ADMIN_EMAILS", None)
+        # Keep approval tests on local users.json — never hit the shared app DB.
+        os.environ.pop("SUPABASE_URL", None)
+        os.environ.pop("SUPABASE_SERVICE_ROLE_KEY", None)
 
     def tearDown(self):
         for key, value in self.old.items():

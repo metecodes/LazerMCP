@@ -607,7 +607,9 @@ def create_studio_maker(body: dict[str, Any] | None = None, *, public_base_url: 
             "ok": False,
             "ai": False,
             "makers": list_makers(),
-            "look_again": ["maker required: name_ornament | birdhouse | christmas | flexible_box | named_gift"],
+            "look_again": [
+                "maker required: name_ornament | birdhouse | christmas | flexible_box | named_gift | s_advent_calendar"
+            ],
             "plan": gate,
         }
     try:

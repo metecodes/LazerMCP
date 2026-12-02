@@ -322,19 +322,58 @@ def verify_access_token(token: str | None) -> dict[str, Any] | None:
     return _identity_from_user_payload(payload)
 
 
-def _users() -> list[dict[str, Any]]:
+def _users_json() -> list[dict[str, Any]]:
     rows = read_json("users.json", [])
     return rows if isinstance(rows, list) else []
 
 
-def upsert_user(identity: dict[str, Any], *, kind: str | None = None) -> dict[str, Any]:
-    rows = _users()
-    uid = str(identity.get("id") or "")
-    hit: dict[str, Any] | None = None
-    for row in rows:
+def _uses_durable_accounts() -> bool:
+    try:
+        from persist.env import uses_supabase_app_db
+
+        return uses_supabase_app_db()
+    except Exception:
+        return False
+
+
+def _users() -> list[dict[str, Any]]:
+    """Prefer durable Supabase rows so admin review survives serverless restarts."""
+    if _uses_durable_accounts():
+        try:
+            from persist.accounts import list_accounts
+
+            durable = list_accounts()
+            if durable:
+                return durable
+            # Empty table still wins over a stale local users.json on Vercel.
+            return []
+        except Exception:
+            pass
+    return _users_json()
+
+
+def _persist_user(hit: dict[str, Any]) -> None:
+    """Write one account. Durable DB first; local JSON mirror for offline/dev."""
+    if _uses_durable_accounts():
+        from persist.accounts import upsert_account
+
+        upsert_account(hit)
+    rows = _users_json()
+    uid = str(hit.get("id") or "")
+    replaced = False
+    for index, row in enumerate(rows):
         if str(row.get("id")) == uid:
-            hit = row
+            rows[index] = hit
+            replaced = True
             break
+    if not replaced:
+        rows.append(hit)
+    write_json("users.json", rows)
+
+
+def upsert_user(identity: dict[str, Any], *, kind: str | None = None) -> dict[str, Any]:
+    uid = str(identity.get("id") or "")
+    hit = user_by_id(uid) if uid else None
     if hit is None:
         hit = {
             "id": uid,
@@ -346,15 +385,15 @@ def upsert_user(identity: dict[str, Any], *, kind: str | None = None) -> dict[st
             "approval_requested_at": now_iso(),
             "created": now_iso(),
         }
-        rows.append(hit)
     hit["email"] = identity.get("email") or hit.get("email")
     hit["name"] = identity.get("name") or hit.get("name")
     hit["last_seen"] = now_iso()
+    if not str(hit.get("approval_status") or "").strip():
+        # Do not silently approve brand-new durable rows with a blank status.
+        hit["approval_status"] = "approved" if is_admin(identity) else "pending"
+        hit.setdefault("approval_requested_at", now_iso())
     _apply_account_model(hit, account_model_of(hit))
-    try:
-        write_json("users.json", rows)
-    except Exception:
-        pass
+    _persist_user(hit)
     stored = dict(hit)
     try:
         from persist.orgs import ensure_personal_org
@@ -366,10 +405,39 @@ def upsert_user(identity: dict[str, Any], *, kind: str | None = None) -> dict[st
 
 
 def user_by_id(uid: str) -> dict[str, Any] | None:
-    for row in _users():
-        if str(row.get("id")) == str(uid):
+    needle = str(uid or "")
+    if not needle:
+        return None
+    if _uses_durable_accounts():
+        try:
+            from persist.accounts import get_account
+
+            found = get_account(needle)
+            if found:
+                return found
+        except Exception:
+            pass
+    for row in _users_json():
+        if str(row.get("id")) == needle:
             return dict(row)
     return None
+
+
+def provisional_user(identity: dict[str, Any]) -> dict[str, Any]:
+    """Fail-closed stand-in when persistence is unavailable during sign-in."""
+    row = {
+        "id": identity.get("id"),
+        "email": identity.get("email"),
+        "name": identity.get("name"),
+        "account_model": "user",
+        "kind": "individual",
+        "approval_status": "approved" if is_admin(identity) else "pending",
+        "approval_requested_at": now_iso(),
+        "created": now_iso(),
+        "last_seen": now_iso(),
+    }
+    _apply_account_model(row, account_model_of(row))
+    return row
 
 
 def can_mint_keys(user: dict[str, Any] | None) -> bool:
@@ -472,16 +540,18 @@ def search_users(query: str, *, limit: int = 20) -> list[dict[str, Any]]:
     return out
 
 
-def grant_org(email: str, *, by: str) -> dict[str, Any] | None:
+def _user_by_email(email: str) -> dict[str, Any] | None:
     needle = str(email or "").strip().lower()
     if "@" not in needle:
         return None
-    rows = _users()
-    hit: dict[str, Any] | None = None
-    for row in rows:
+    for row in _users():
         if str(row.get("email") or "").strip().lower() == needle:
-            hit = row
-            break
+            return dict(row)
+    return None
+
+
+def grant_org(email: str, *, by: str) -> dict[str, Any] | None:
+    hit = _user_by_email(email)
     if hit is None:
         return None
     _apply_account_model(hit, "org")
@@ -489,7 +559,7 @@ def grant_org(email: str, *, by: str) -> dict[str, Any] | None:
     hit["org_granted_at"] = now_iso()
     hit["org_granted_by"] = str(by or "")[:120]
     try:
-        write_json("users.json", rows)
+        _persist_user(hit)
     except Exception:
         return None
     return public_user(hit)
@@ -499,15 +569,7 @@ def set_account_model(email: str, model: str, *, by: str) -> dict[str, Any] | No
     resolved = normalize_account_model(model)
     if resolved not in ACCOUNT_MODELS:
         return None
-    needle = str(email or "").strip().lower()
-    if "@" not in needle:
-        return None
-    rows = _users()
-    hit: dict[str, Any] | None = None
-    for row in rows:
-        if str(row.get("email") or "").strip().lower() == needle:
-            hit = row
-            break
+    hit = _user_by_email(email)
     if hit is None:
         return None
     _apply_account_model(hit, resolved)
@@ -519,7 +581,7 @@ def set_account_model(email: str, model: str, *, by: str) -> dict[str, Any] | No
         hit["org_granted_at"] = now_iso()
         hit["org_granted_by"] = str(by or "")[:120]
     try:
-        write_json("users.json", rows)
+        _persist_user(hit)
     except Exception:
         return None
     return public_user(hit)
@@ -541,11 +603,7 @@ def review_users(*, limit: int = 40) -> list[dict[str, Any]]:
 
 
 def set_account_approval(email: str, *, approve: bool, by: str) -> dict[str, Any] | None:
-    needle = str(email or "").strip().lower()
-    if "@" not in needle:
-        return None
-    rows = _users()
-    hit = next((row for row in rows if str(row.get("email") or "").strip().lower() == needle), None)
+    hit = _user_by_email(email)
     if hit is None:
         return None
     if approve:
@@ -556,7 +614,7 @@ def set_account_approval(email: str, *, approve: bool, by: str) -> dict[str, Any
         hit["denied_at"] = now_iso()
         hit["denied_by"] = str(by or "")[:120]
     try:
-        write_json("users.json", rows)
+        _persist_user(hit)
     except Exception:
         return None
     return public_user(hit)
