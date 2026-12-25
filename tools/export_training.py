@@ -79,13 +79,14 @@ def main() -> int:
     p.add_argument("--out", default=str(ROOT / "output" / "train"))
     p.add_argument("--include-providers", action="store_true",
                    help="also export designs written by Claude/ChatGPT or an unknown client (check their terms first)")
+    p.add_argument("--local", action="store_true", help="read local test data instead of Supabase")
     args = p.parse_args()
-    try:
-        from dotenv import load_dotenv
+    import server  # noqa: F401  (loads .env)
+    from persist.env import uses_supabase_app_db
 
-        load_dotenv(ROOT / ".env")
-    except ImportError:
-        pass
+    if not uses_supabase_app_db() and not args.local:
+        print("Supabase settings are missing, so there is nothing to export. Use --local for local test data.")
+        return 1
     for key, n in sorted(export(Path(args.out), include_providers=args.include_providers).items()):
         print(f"{key}: {n}")
     return 0
