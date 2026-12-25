@@ -124,6 +124,9 @@ def finish_result(result: dict[str, Any], extra: dict[str, Any] | None = None) -
         str(result.get("file_id") or ""),
         {"file_id": result.get("file_id"), "final_status": result.get("final_status"), "key": (key or {}).get("id")},
     )
+    from training_data import record as record_training
+
+    record_training({**result, "parameters": params or result.get("parameters")}, key)
     if result.get("look_again"):
         emit("warn", "look_again", "; ".join(str(x) for x in result.get("look_again") or [])[:300], {"file_id": result.get("file_id")})
     return result

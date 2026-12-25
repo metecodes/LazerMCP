@@ -164,6 +164,21 @@ planı resimlerini üretir; `tools/vision_eval.py --model studio` her resmi Stü
   kullanımda gramersiz kısa istem kullanılır (`llm_client.tuned_system_prompt`). Bu istem
   değişirse model yeniden eğitilmelidir.
 
+## Kullanıcı çizimleri (yalnızca izinle)
+
+Hesap sayfasında izin veren bireysel kullanıcıların kontrolden geçen çizimleri
+`lasermcp_training_examples` tablosuna yazılır (`training_data.py`). Her `build` öncesi çalıştır:
+
+```bash
+.venv/Scripts/python.exe tools/export_training.py
+```
+
+- `output/train/synthetic_users.jsonl`: parça tarifi olan örnekler; `train.py build` bunu kendiliğinden okur.
+- `output/train/user_drawings/`: yüklenen çizimler (SVG + DXF). Bugünkü model parça tarifiyle
+  eğitildiği için `build` bunları kullanmaz; ayrı bir dönüştürme gerekir.
+- Dosyalar her seferinde baştan yazılır, böylece izni geri alınan kayıtlar düşer.
+- Claude/ChatGPT'nin yazdığı ya da yazanı bilinmeyen çizimler çıkmaz. Şartlar uygunsa `--include-providers`.
+
 ## Karar kuralları
 
 - Pilotta 50 istekten 5'ten azı geçiyorsa taban model bu iş için fazla zayıftır: başka bir

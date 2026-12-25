@@ -79,6 +79,7 @@ PUBLIC_PATHS = {
     "/api/auth/logout",
     "/api/account",
     "/api/account/key-request",
+    "/api/account/training-consent",
     "/api/catalog",
     "/api/studio/box",
     "/api/studio/ai",
@@ -601,6 +602,7 @@ def plan_laser_job(
         "(kind=text|path|icon|line, x,y,width or height, rotation, align, operation=engrave|cut). "
         "For educational cards, boards and wheels use part.engraving_composition={layout:'grid'|'image_caption'|'radial',safe_margin_mm,mechanical_clearance_mm,columns,items}. image_caption items are {illustration:{kind:'image'|'path'|'icon',...},caption:'DOG'}. The compiler auto-fits real vector/text geometry, avoids holes and slots, and forces every composed item to ENGRAVE. "
         "Scale with parameters.scale or parameters.reference={feature, mm, drawn_mm}. "
+        "Pass the user's own words in user_request. "
         "Before generation collect holding_nicks (true=noçlu holding bridges; false=noçsuz continuous cuts) and surface_texts (list of user texts or {text,target_part}; [] means no extra text). Missing choices return NEEDS_INPUT: ask the user, never guess. These options can also be passed in parameters and persist with the project. Noç does not mean finger joints. With holding_nicks=false, tagged holding gaps are restored. Set repair_cut_gaps=true only when the user requests closing untagged imported CUT gaps. Repairs require unscaled mm geometry and unique endpoint matches within 1.5 mm; offset orthogonal joins are squared, real slopes and engraving are preserved. Every millimetre CUT SVG then receives conservative contour-precision cleanup before preview and DXF: sub-0.03 mm forward/collinear wobble and up-to-0.05 mm drift on a long nominal horizontal/vertical run are cleaned; real slopes, curves and ENGRAVE are retained. A candidate that creates a non-simple contour is reverted and reported. Ambiguous gaps fail closed. "
         "parameters.material / parameters.machine pick profiles. parameters.assembly_mode is optional: 'auto' (default), 'standalone', or 'mechanical'. auto uses the physical part tree; text/path/icon/image engraving never counts as a physical part, and an invalid standalone override is rejected. Optional parameters.operation_settings overrides CUT/ENGRAVE speed_scale, power_scale, speed_mm_s, power_percent and passes; ENGRAVE must stay lower-power, one-pass and non-through. Photo-derived structures require parameters.reference_job=true and complete reference_parts mapping before PROTOTYPE READY. For a final user assembly request copy it to parameters.assembly_request; use parameters.assembly_order with every explicit placed part label exactly once and parameters.assembly_notes for step text. Successful explicit assemblies return progressive assembly_steps SVG drawings. MCP writes bom. "
         "preset=jigsaw_puzzle or number_match_puzzle only when the plan says so. "
@@ -625,6 +627,7 @@ def create_design(
     holding_nicks: bool | None = None,
     surface_texts: list[Any] | None = None,
     repair_cut_gaps: bool | None = None,
+    user_request: str = "",
 ) -> dict[str, Any]:
     from project_options import resolve_choices
     try:
@@ -645,15 +648,19 @@ def create_design(
     gate = gate_mcp_tool("create_design")
     if not gate.get("ok"):
         return gate
-    return payas_cad.create_design(
-        preset=preset,
-        primitives=primitives,
-        parameters=parameters,
-        svg=svg,
-        plt=plt,
-        plt_base64=plt_base64,
-        public_base_url=_tool_public_base(),
-    )
+    from training_data import origin
+
+    # The calling assistant wrote this design, so its author stays "unknown".
+    with origin("unknown", user_request):
+        return payas_cad.create_design(
+            preset=preset,
+            primitives=primitives,
+            parameters=parameters,
+            svg=svg,
+            plt=plt,
+            plt_base64=plt_base64,
+            public_base_url=_tool_public_base(),
+        )
 
 
 @mcp.tool(
@@ -1646,6 +1653,7 @@ async def api_account(request: Request) -> Response:
     stored = user_by_id(str(key.get("id") or "")) or {}
     uid = str(key.get("id") or "")
     from access_requests import open_request_for
+    from training_data import consent_state
 
     email = str(key.get("email") or stored.get("email") or "")
     user = public_user({**key, **stored, "email": email})
@@ -1660,8 +1668,36 @@ async def api_account(request: Request) -> Response:
             "keys": list_keys(owner=uid),
             "usage": _account_usage(uid),
             "key_request": open_request_for(email),
+            "training_consent": consent_state(stored),
         }
     )
+
+
+@mcp.custom_route("/api/account/training-consent", methods=["POST"])
+async def api_account_training_consent(request: Request) -> Response:
+    """Opt in or out of keeping designs for training. Opting out works for any signed-in account."""
+    from supabase_auth import session_user, user_by_id
+    from training_data import set_consent
+
+    # Browser session only: neither an API key nor an assistant's token may consent for a person.
+    who = session_user(request.cookies.get("lmcp_sid"))
+    stored = user_by_id(str(who.get("id") or "")) if who else None
+    if not stored:
+        return JSONResponse({"success": False, "look_again": ["Önce Google ile gir."]}, status_code=401)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    granted = body.get("granted") if isinstance(body, dict) else None
+    if not isinstance(granted, bool):
+        return JSONResponse({"success": False, "look_again": ["granted true veya false olmalı."]}, status_code=400)
+    try:
+        state = set_consent(stored, granted, adult=body.get("adult") is True)
+    except ValueError as exc:
+        return JSONResponse({"success": False, "look_again": [str(exc)]}, status_code=400)
+    except Exception:
+        return JSONResponse({"success": False, "look_again": ["Kaydedilemedi. Lütfen tekrar dene."]}, status_code=503)
+    return JSONResponse({"success": True, "training_consent": state})
 
 
 @mcp.custom_route("/api/account/key-request", methods=["POST"])

@@ -145,6 +145,13 @@
           <p class="ok" id="own-llm-note"></p>
         </div>
       </div>
+      <div id="training" class="hide" style="margin-top:22px;padding-top:16px;border-top:1px solid var(--line)">
+        <p class="kicker" id="tr-title" style="margin:0 0 8px;font:11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--cut)"></p>
+        <label style="display:block;margin:8px 0"><input type="checkbox" id="tr-ok" style="width:auto"> <span id="tr-text"></span></label>
+        <label style="display:block;margin:8px 0" id="tr-adult-row"><input type="checkbox" id="tr-adult" style="width:auto"> <span id="tr-adult-text"></span></label>
+        <button class="btn" type="button" id="tr-save"></button>
+        <p class="ok" id="tr-note" role="status"></p>
+      </div>
       <div id="keys" style="margin-top:22px;padding-top:16px;border-top:1px solid var(--line)">
         <p class="kicker" style="margin:0 0 8px;font:11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--cut)">Platform API (lzr_)</p>
         <p class="lede" id="keys-lede">Cursor / otomasyon için LaserMCP Bearer anahtarı. OpenAI/Claude anahtarı değil; Stüdyo AI için anahtar gerekmez.</p>
@@ -319,8 +326,47 @@
       if (operator) loadLlmStatus();
       // Any approved account may connect its own provider key for Studio AI.
       document.getElementById("own-llm").classList.toggle("hide", !approved);
+      paintTraining(data.training_consent);
       if (approved) loadOwnLlm();
     }
+
+    const TR = lang === "en" ? {
+      title: "Help train our model (optional)",
+      text: "I allow LazerMCP to keep my design requests and the resulting drawings (part recipe, SVG, DXF) for longer than 30 days and to use them to improve LazerMCP's own AI model. The service works the same if I say no. I can withdraw this here at any time.",
+      adult: "I am over 18.", save: "Save choice", on: "Consent is on.", off: "Consent is off. Kept training records were deleted.", none: "Consent is off."
+    } : {
+      title: "Modelimizi geliştirmeye katkı (isteğe bağlı)",
+      text: "Çizim isteklerimin ve oluşan çizimlerin (parça tarifi, SVG, DXF) 30 günden uzun saklanmasına ve LazerMCP'nin kendi yapay zekâ modelini geliştirmek için kullanılmasına izin veriyorum. İzin vermezsem de hizmeti aynı şekilde kullanırım. İznimi istediğim zaman buradan geri alabilirim.",
+      adult: "18 yaşından büyüğüm.", save: "Seçimi kaydet", on: "İzin açık.", off: "İzin kapalı. Saklanan eğitim kayıtların silindi.", none: "İzin kapalı."
+    };
+    document.getElementById("tr-title").textContent = TR.title;
+    document.getElementById("tr-text").textContent = TR.text;
+    document.getElementById("tr-adult-text").textContent = TR.adult;
+    document.getElementById("tr-save").textContent = TR.save;
+
+    function paintTraining(state) {
+      document.getElementById("training").classList.toggle("hide", !state || (!state.eligible && !state.granted));
+      if (!state) return;
+      document.getElementById("tr-ok").checked = Boolean(state.granted);
+      document.getElementById("tr-adult").checked = Boolean(state.granted);
+      document.getElementById("tr-note").textContent = state.granted ? TR.on : TR.none;
+    }
+
+    document.getElementById("tr-save").onclick = async () => {
+      const granted = document.getElementById("tr-ok").checked;
+      const data = await fetch("/api/account/training-consent", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ granted, adult: document.getElementById("tr-adult").checked })
+      }).then((r) => r.json()).catch(() => ({}));
+      if (data.success) {
+        paintTraining(data.training_consent);
+        if (!granted) document.getElementById("tr-note").textContent = TR.off;
+      } else {
+        document.getElementById("tr-note").textContent = (data.look_again || []).join(" ") || "error";
+      }
+    };
 
     function paintOwnLlm(rows) {
       const el = document.getElementById("own-llm-status");

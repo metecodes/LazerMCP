@@ -1691,6 +1691,8 @@ def _studio_llm_draft(
     base: str,
     client_ip: str,
     key_owner: str = "",
+    prompt: str = "",
+    revision: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
     """One paid draft, repaired automatically when the gate BLOCKS it.
 
@@ -1706,8 +1708,16 @@ def _studio_llm_draft(
     plan, result, info = drafts.repair(request, plan, result, model_id=model_id, client_ip=client_ip)
     from studio import commit_draft
 
+    from training_data import origin
+
+    authors = [model_id]
+    if info.get("attempted"):
+        from llm_guard import repair_model
+
+        authors.append(model_id if key_owner else repair_model(model_id))
     # Only the draft shown to the user becomes a project version and uses quota.
-    result = commit_draft(result)
+    with origin("+".join(dict.fromkeys(authors)), prompt, request=request, plan=plan, thickness=thickness, skip=revision):
+        result = commit_draft(result)
     if not _draft_blocked(result):
         cache_put(cache_key(model_id, request, thickness), {**plan, "model": model_id})
     return result, plan, drafts.usage(), info
@@ -1833,6 +1843,7 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
     """
     from job_planner import plan_laser_job
     from plans import entitled, gate_job
+    from training_data import origin
     import payas_cad
 
     gate = gate_job("platform_ai")
@@ -1913,17 +1924,18 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
         # strip data-url prefix if present
         if "," in image_b64 and image_b64.strip().lower().startswith("data:"):
             image_b64 = image_b64.split(",", 1)[1]
-        result = payas_cad.create_from_reference(
-            image_base64=image_b64,
-            width_mm=float(payload.get("width_mm") or 200),
-            height_mm=float(payload["height_mm"]) if payload.get("height_mm") not in (None, "", 0, "0") else None,
-            style=str(payload.get("style") or "cut_and_etch"),
-            threshold=int(payload.get("threshold") or 0),
-            layout=str(payload.get("layout") or "trace"),
-            format="svg",
-            parameters=parameters,
-            public_base_url=base,
-        )
+        with origin("photo", skip=True):  # photos and their traces are never training data
+            result = payas_cad.create_from_reference(
+                image_base64=image_b64,
+                width_mm=float(payload.get("width_mm") or 200),
+                height_mm=float(payload["height_mm"]) if payload.get("height_mm") not in (None, "", 0, "0") else None,
+                style=str(payload.get("style") or "cut_and_etch"),
+                threshold=int(payload.get("threshold") or 0),
+                layout=str(payload.get("layout") or "trace"),
+                format="svg",
+                parameters=parameters,
+                public_base_url=base,
+            )
         return _studio_ai_result(
             result,
             cost=cost,
@@ -1940,7 +1952,8 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
     # --- SVG import ---
     if has_svg:
         svg_text = str(payload.get("svg") or payload.get("svg_text") or payload.get("file_text") or "")
-        result = payas_cad.create_design(svg=svg_text, parameters=parameters, public_base_url=base)
+        with origin("upload:svg", raw_prompt):
+            result = payas_cad.create_design(svg=svg_text, parameters=parameters, public_base_url=base)
         return _studio_ai_result(
             result,
             cost=cost,
@@ -1954,12 +1967,13 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
     if has_plt:
         plt_text = payload.get("plt") or payload.get("file_text")
         plt_b64 = payload.get("plt_base64") or (payload.get("file_base64") if kind == "plt" else None)
-        result = payas_cad.create_design(
-            plt=str(plt_text) if plt_text else None,
-            plt_base64=str(plt_b64) if plt_b64 else None,
-            parameters=parameters,
-            public_base_url=base,
-        )
+        with origin("upload:plt", raw_prompt):
+            result = payas_cad.create_design(
+                plt=str(plt_text) if plt_text else None,
+                plt_base64=str(plt_b64) if plt_b64 else None,
+                parameters=parameters,
+                public_base_url=base,
+            )
         return _studio_ai_result(
             result,
             cost=cost,
@@ -1978,7 +1992,8 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
             svg_text = dxf_to_svg(dxf_text)
         except Exception as exc:
             return {"success": False, "ok": False, "look_again": [f"DXF import failed: {exc}"], "plan": design_gate}
-        result = payas_cad.create_design(svg=svg_text, parameters=parameters, public_base_url=base)
+        with origin("upload:dxf", raw_prompt):
+            result = payas_cad.create_design(svg=svg_text, parameters=parameters, public_base_url=base)
         return _studio_ai_result(
             result,
             cost=cost,
@@ -2055,7 +2070,11 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
     if cached:
         merged = dict(cached.get("parameters") or {})
         merged.update(parameters)
-        result = payas_cad.create_design(primitives=cached["primitives"], parameters=merged, public_base_url=base)
+        import copy
+
+        with origin(str(cached.get("model") or model_id), raw_prompt, request=request, plan=copy.deepcopy(cached),
+                    thickness=thickness, skip=in_conversation or bool(payload.get("_seen"))):
+            result = payas_cad.create_design(primitives=cached["primitives"], parameters=merged, public_base_url=base)
         return _studio_ai_result(
             result,
             cost={**cost, "usd": {**dict(cost.get("usd") or {}), "total": 0.0}},
@@ -2086,6 +2105,8 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
                 base=base,
                 client_ip=client_ip,
                 key_owner=str(guard.get("key_owner") or ""),
+                prompt=raw_prompt,
+                revision=in_conversation or bool(payload.get("_seen")),
             )
             cost = estimate_ai_prompt_cost(
                 {
@@ -2203,6 +2224,10 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
 
     # Compiled quietly: if a repair replaces it, the discarded draft must not become a
     # project version or use quota. commit_draft() below records whichever is shown.
+    import copy
+
+    drawn = {"primitives": copy.deepcopy(primitives), "parameters": args.get("parameters") or {}, "summary": plan.get("summary")}
+    authors = "planner"
     token = quiet_drafts.set(True)
     try:
         result = payas_cad.create_design(
@@ -2219,13 +2244,19 @@ def create_studio_ai(body: dict[str, Any] | None = None, *, public_base_url: str
         verdict = access(payload.get("model"))
         if verdict["allow"]:
             drafts = _PaidDrafts(thickness=thickness, parameters=parameters, base=base, key_owner=str(verdict.get("key_owner") or ""))
-            local_plan = {"primitives": primitives, "parameters": args.get("parameters") or {}}
-            _, result, repair_info = drafts.repair(
+            local_plan = drawn
+            drawn, result, repair_info = drafts.repair(
                 request, local_plan, result, model_id=str(verdict.get("model") or ""), client_ip=client_ip
             )
             if repair_info.get("attempted"):
                 plan = {**plan, "usage": drafts.usage(), "repair_model": verdict.get("model")}
-    result = commit_draft(result)
+                from llm_guard import repair_model
+
+                fixer = str(verdict.get("model") or "")
+                authors += "+" + (fixer if verdict.get("key_owner") else repair_model(fixer))
+    with origin(authors, raw_prompt, request=request, plan=drawn, thickness=thickness,
+                skip=in_conversation or bool(payload.get("_seen"))):
+        result = commit_draft(result)
     looks = [
         "AI draft is digital only. Confirm joints and dry-fit before cutting.",
         "Studio AI used the local planner — no external LLM API charge from LaserMCP."
