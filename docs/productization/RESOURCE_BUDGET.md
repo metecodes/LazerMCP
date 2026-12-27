@@ -5,7 +5,20 @@ Estimates for the **planned** SaaS features, grounded in **current write behavio
 Official Supabase Free Plan numeric limits: **LIMIT NOT VERIFIED**.  
 This file is an architecture budget, not a pricing sheet.
 
-## Approved artifact retention — 2026-09-17
+## Approved artifact retention — 2026-12-27 (supersedes 2026-09-17)
+
+**USER DECISION (2026-12-27):** Files of a **saved project version** (SVG, DXF,
+previews, reports, BOM) are kept as long as that version exists; they get no
+24-hour expiry. **Temporary files** (guests, drafts, results not saved as a
+signed-in user's project version) keep the 24-hour rule below. When a project is
+deleted, its files are expired and removed by the same 15-minute cleanup
+(`migrations/0008_project_retention.sql`, not yet installed). Implemented in
+`migrations/0009_durable_project_files.sql` and `persist/job.py`.
+
+Storage grows with saved versions: at the 0.8 MB/job assumption, 1,000 saved
+versions ≈ 0.8 GB. Watch the Supabase Storage quota.
+
+## Previous artifact retention — 2026-09-17 (now temporary files only)
 
 **USER DECISION:** Every generated/saved file is retained for **24 hours from
 creation**, then deleted from Storage. This applies to SVG, DXF, previews and
@@ -129,7 +142,7 @@ the compatibility implementation, not the normalized metadata target above.
 | Reads / action | History list: 1 query. Restore: 1 version + artifact metadata. |
 | Storage | Pointers + hash + status. Not SVG. |
 | Files | Object store: SVG, optional DXF, WebP preview. |
-| Retention | Generated file bytes: **24 hours (USER DECISION)** for all statuses. History metadata retention is separate. |
+| Retention | Saved project version files: kept with the version (USER DECISION 2026-12-27). Temporary files: **24 hours**. |
 | Cleanup | Delete expired file bytes and artifact records; mark retained history references expired. |
 | Free Plan impact | Row count grows with AI retries if you version everything — **do not**. |
 
@@ -242,7 +255,7 @@ the compatibility implementation, not the normalized metadata target above.
 ## Scale snapshots
 
 **ASSUMPTION** mix: 40% users generate 2 jobs/month, 40% generate 8, 20% generate 25. Mean **≈ 8.8 jobs / user / month**.  
-**ASSUMPTION** 0.8 MB stored artifacts / job. Approved retention: **24 hours**.
+**ASSUMPTION** 0.8 MB stored artifacts / job. Retention: saved versions kept with the project; temporary files 24 hours.
 Daily usage rows = users × active-days; use **1 row / user / active day**, **ASSUMPTION** 10 active days / month.
 
 | Users | Jobs / month | Artifact GB written / month | Mean active artifact GB with 24 h TTL | `usage_daily` rows / month | Project rows (15/user) |
@@ -302,7 +315,7 @@ Expensive / fatal if done wrong:
 
 ## CAD latency maintenance — 2026-09-19
 
-- Hosted artifact deletion runs in the existing 15-minute scheduled cleanup, outside CAD save requests. Access expiry remains 24 hours and failed cleanup remains retryable.
+- Hosted artifact deletion runs in the existing 15-minute scheduled cleanup, outside CAD save requests. Access expiry remains 24 hours for temporary files (saved project files have none) and failed cleanup remains retryable.
 - The 185-template joint index is bundled as about 61 KB of metadata, not an artifact in Storage/Postgres. Runtime reads the prepared index instead of parsing every generator source on a cold request. Rebuild when Boxes.py changes.
 - Marching contours skip empty/interior cells using NumPy; segment order and coordinates remain identical to the previous algorithm (regression-tested).
 - Local sample: cold prepared-index search 0.049 s; sparse 1400×1400 contour extraction 0.028 s. These are component measurements, not live end-to-end latency guarantees. Source scan timing varied substantially across runs.

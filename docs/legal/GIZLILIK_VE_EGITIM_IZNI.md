@@ -19,7 +19,8 @@ Açık rıza ayrı bir kutudur, işaretsiz gelir ve hizmeti kullanmanın şartı
 | --- | --- | --- |
 | Ad, e-posta, hesap durumu, son giriş | Hesap açmak ve erişim vermek | Hesap silinene kadar [süre] |
 | Çizim istekleri, ölçüler, parça tarifleri, kazınacak yazılar | Çizimi üretmek, proje geçmişini göstermek | Projenin son değişikliğinden sonra 30 gün |
-| Üretilen SVG/DXF dosyaları | İndirmenizi sağlamak | 24 saat |
+| Kayıtlı projenizin SVG/DXF dosyaları | İndirmenizi ve proje geçmişini göstermek | Proje kaydıyla aynı süre; proje silinince dosyaları da silinir |
+| Geçici SVG/DXF dosyaları (giriş yapılmadan ya da projeye kaydedilmeden üretilenler) | İndirmenizi sağlamak | 24 saat |
 | Yüklediğiniz referans görseller | Çizimi görsele göre hazırlamak | Kısa süreli [süre] |
 | IP adresi, kullanım sayısı, kesim geri bildirimi | Güvenlik, kota, hata düzeltme | [süre] |
 
@@ -79,7 +80,7 @@ itiraz edebilir ve zararınızın giderilmesini isteyebilirsiniz. Başvuru: [ile
 ## 4. Yayından önce kapanması gerekenler (iç not, yayınlanmaz)
 
 - **30 günlük silme** `migrations/0008_project_retention.sql` içinde hazır ama veritabanına
-  uygulanmadı. Süre, projenin son değişikliğinden başlar. SVG/DXF dosyaları zaten 24 saatte silinir.
+  uygulanmadı. Süre, projenin son değişikliğinden başlar. Kayıtlı projelerin SVG/DXF dosyaları projeyle birlikte silinir (0008 bunu yapacak şekilde güncellendi, 0009'dan sonra kurulmalı); geçici dosyalar 24 saatte silinir.
 - **Eğitim tablosu** `migrations/0007_training_examples.sql` içinde hazır, uygulanmadı.
 - İzin kutusu, geri alma, ayıklama ve silme `training_data.py` içinde. Metin değişirse
   `CONSENT_VERSION` ile hesap sayfasındaki metin de değişmeli; eski izinler o zaman geçersiz olur.

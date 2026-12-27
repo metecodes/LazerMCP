@@ -260,8 +260,8 @@ def _wants_svg_editor(request: Request) -> bool:
 def _missing_output(request: Request, *, signed_in: bool = False, expired: bool = False) -> Response:
     if expired:
         if not _prefers_html(request):
-            return JSONResponse({"success": False, "code": "expired", "look_again": ["Dosyanın 24 saatlik saklama süresi doldu."]}, status_code=410)
-        return Response('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saklama süresi doldu — LaserMCP</title><main style="max-width:560px;margin:48px auto;padding:20px;font:16px/1.6 sans-serif"><h1>Dosyanın saklama süresi doldu</h1><p>Oluşturulan dosyalar 24 saat saklanır. Stüdyodan yeni bir dosya oluşturabilirsiniz.</p><a href="/dashboard">Stüdyoyu aç</a></main></html>', status_code=410, media_type="text/html", headers={"Cache-Control": "no-store"})
+            return JSONResponse({"success": False, "code": "expired", "look_again": ["Geçici dosyanın 24 saatlik saklama süresi doldu. Kayıtlı projelerin dosyaları silinmez."]}, status_code=410)
+        return Response('<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saklama süresi doldu — LaserMCP</title><main style="max-width:560px;margin:48px auto;padding:20px;font:16px/1.6 sans-serif"><h1>Dosyanın saklama süresi doldu</h1><p>Kayıtlı projelerin dosyaları proje durdukça saklanır; geçici dosyalar 24 saat saklanır. Stüdyodan yeni bir dosya oluşturabilirsiniz.</p><a href="/dashboard">Stüdyoyu aç</a></main></html>', status_code=410, media_type="text/html", headers={"Cache-Control": "no-store"})
     if not _prefers_html(request):
         note = "Dosya yok veya bu hesaba ait değil." if signed_in else "Dosyayı görmek için Google ile gir."
         return JSONResponse({"success": True, "look_again": [note]}, status_code=404)
@@ -2457,7 +2457,7 @@ def _authorize_output_file(request: Request, filename: str):
 def _editor_denied(decision: dict, principal, filename: str) -> Response:
     reason = decision.get("reason")
     if reason == "expired":
-        code, message, status = "expired", "Bu dosyanın 24 saatlik saklama süresi doldu. Yeni bir dosya oluşturabilirsiniz.", 410
+        code, message, status = "expired", "Bu geçici dosyanın 24 saatlik saklama süresi doldu. Yeni bir dosya oluşturabilirsiniz.", 410
     elif not principal and reason in {"forbidden", "unknown"}:
         code, message, status = "signin_required", "Bu dosyayı açmak için dosyayı oluşturduğunuz hesapla giriş yapın.", 401
     else:

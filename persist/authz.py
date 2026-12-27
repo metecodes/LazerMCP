@@ -57,9 +57,8 @@ def authorize_customer_file(filename: str, principal: dict[str, Any] | None, *, 
     artifact = resolve_artifact_ref(name)
     if artifact:
         if can_access_org(principal, str(artifact.get("organization_id") or "")):
+            # No expiry means a saved project's file: it lives as long as the project version.
             expires = artifact.get("expires_at")
-            if not expires and artifact.get("created_at"):
-                expires = (datetime.fromisoformat(str(artifact["created_at"]).replace("Z", "+00:00")) + timedelta(hours=24)).isoformat()
             if expires and datetime.fromisoformat(str(expires).replace("Z", "+00:00")) <= datetime.now(timezone.utc):
                 return {"allow": False, "reason": "expired", "artifact": artifact}
             return {"allow": True, "reason": "owner", "artifact": artifact}

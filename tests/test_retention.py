@@ -16,12 +16,14 @@ class RetentionTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_ready_artifact_expires_and_open_does_not_extend(self):
+    def test_temporary_artifact_expires_and_open_does_not_extend(self):
+        # 2026-12-27: saved project files have no expiry (test_durable_project_files);
+        # temporary files keep the 24-hour rule.
         from persist.job import persist_bytes
         from persist.authz import authorize_customer_file
         from persist.artifacts import ArtifactRepository
         record = persist_bytes(organization_id='public', kind='svg', data=b'<svg/>',
-            mime_type='image/svg+xml', source_file_id='retention.svg', durable=True)
+            mime_type='image/svg+xml', source_file_id='retention.svg', durable=False)
         expiry = datetime.fromisoformat(record['expires_at'])
         created = datetime.fromisoformat(record['created_at'])
         self.assertAlmostEqual((expiry-created).total_seconds(), 86400, delta=1)

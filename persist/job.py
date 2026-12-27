@@ -19,7 +19,8 @@ from keys import current_auth
 from persist.env import uses_supabase_app_db
 from persist.authz import PUBLIC_ORG_ID
 
-DURABLE_STATUSES = {"PROTOTYPE READY", "PRODUCTION READY"}
+# Files of a saved project version live as long as the version (no 24 h expiry).
+# Everything else (guests, drafts, unsaved results) stays temporary for 24 hours.
 
 
 def _principal() -> dict[str, Any] | None:
@@ -47,6 +48,8 @@ def persist_bytes(
     source_file_id: str = "",
     durable: bool = True,
     name: str = "",
+    project_id: str | None = None,
+    version_id: str | None = None,
 ) -> dict[str, Any]:
     if not data:
         raise ValueError("empty artifact")
@@ -61,8 +64,11 @@ def persist_bytes(
         path = store.durable_path(organization_id, artifact_id, digest, ext)
     else:
         path = store.tmp_path(organization_id, ext)
-    expires = expires_in_hours(ARTIFACT_TTL_HOURS)
-    store.put(path, data, mime_type)
+    expires = None if durable else expires_in_hours(ARTIFACT_TTL_HOURS)
+    try:
+        store.put(path, data, mime_type)
+    except Exception:
+        store.put(path, data, mime_type)  # one retry; a second failure reaches the caller
     meta = repo.insert(
         {
             "id": artifact_id,
@@ -74,6 +80,8 @@ def persist_bytes(
             "hash": digest,
             "expires_at": expires,
             "source_file_id": source_file_id or None,
+            "project_id": (project_id or None) if durable else None,
+            "version_id": (version_id or None) if durable else None,
         }
     )
     if any(k in meta for k in ("svg", "svg_bytes", "content")):
@@ -98,8 +106,11 @@ def attach_durable_artifacts(result: dict[str, Any], extra: dict[str, Any] | Non
     result["design_generation"] = "DESIGN_GENERATION_SUCCESS"
     result["durable_persistence"] = False
     
-    status = str(result.get("final_status") or extra.get("final_status") or "")
-    durable = status in DURABLE_STATUSES
+    project = result.get("project") or extra.get("project") or {}
+    pid = str(project.get("project_id") or "") if isinstance(project, dict) else ""
+    vid = str(project.get("version") or "") if pid else ""
+    # Kept only for a signed-in owner whose version was saved; guest files stay temporary.
+    durable = bool(pid) and org not in ("public", PUBLIC_ORG_ID)
     from boxes_adapter import OUTPUT_DIR, _safe_output_file
 
     saved: list[dict[str, Any]] = []
@@ -114,7 +125,7 @@ def attach_durable_artifacts(result: dict[str, Any], extra: dict[str, Any] | Non
                     data=svg,
                     mime_type="image/svg+xml",
                     source_file_id=file_id,
-                    durable=durable,
+                    durable=durable, project_id=pid, version_id=vid,
                     name=file_id,
                 )
             )
@@ -130,7 +141,7 @@ def attach_durable_artifacts(result: dict[str, Any], extra: dict[str, Any] | Non
                     data=data,
                     mime_type=mime,
                     source_file_id=preview_id,
-                    durable=durable,
+                    durable=durable, project_id=pid, version_id=vid,
                     name=preview_id,
                 )
             )
@@ -144,7 +155,7 @@ def attach_durable_artifacts(result: dict[str, Any], extra: dict[str, Any] | Non
                     data=dxf,
                     mime_type="image/vnd.dxf",
                     source_file_id=dxf_id,
-                    durable=durable,
+                    durable=durable, project_id=pid, version_id=vid,
                     name=dxf_id,
                 )
             )
@@ -159,7 +170,7 @@ def attach_durable_artifacts(result: dict[str, Any], extra: dict[str, Any] | Non
         for source_id, kind, mime in additional:
             saved.append(persist_bytes(organization_id=org, kind=kind,
                 data=_safe_output_file(source_id).read_bytes(), mime_type=mime,
-                source_file_id=source_id, durable=durable, name=source_id))
+                source_file_id=source_id, durable=durable, project_id=pid, version_id=vid, name=source_id))
     except Exception:
         result["artifact_persistence"] = "ARTIFACT_PERSISTENCE_FAILED"
         looks = result.get("look_again")

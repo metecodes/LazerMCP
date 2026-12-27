@@ -12,12 +12,21 @@ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE deleted integer;
 BEGIN
   -- Timestamps are ISO 8601 UTC text, so text order is time order. A row without one is kept.
-  DELETE FROM public.lasermcp_projects
-  WHERE id NOT LIKE 'account:%'
-    AND jsonb_typeof(payload->'versions') = 'array'
-    AND coalesce(payload->>'updated', payload->>'created')
-        < to_char((now() - interval '30 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS');
-  GET DIAGNOSTICS deleted = ROW_COUNT;
+  WITH gone AS (
+    DELETE FROM public.lasermcp_projects
+    WHERE id NOT LIKE 'account:%'
+      AND jsonb_typeof(payload->'versions') = 'array'
+      AND coalesce(payload->>'updated', payload->>'created')
+          < to_char((now() - interval '30 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')
+    RETURNING id
+  ),
+  -- Files of a deleted project go with it (0009): the 15-minute artifact cleanup removes them.
+  files AS (
+    UPDATE public.lasermcp_artifacts SET expires_at = now()
+    WHERE project_id IN (SELECT id FROM gone) RETURNING 1
+  )
+  SELECT count(*) INTO deleted FROM gone;
+
   RETURN deleted;
 END;
 $$;
